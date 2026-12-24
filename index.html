@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HTMLランナー</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ランナー"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f7,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#111,#f5f5f7);--sub:light-dark(#63636b,#a0a0a8);--line:light-dark(#dcdce1,#333336);--ac:light-dark(#0062d6,#4da3ff);--red:light-dark(#d11a1a,#ff6961)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 30px)}
+main{max-width:620px;margin:auto}h1{font-size:34px;line-height:1.1;margin:12px 4px 18px}
+button,label.big{font:inherit;border:0;cursor:pointer;color:var(--ac);background:none;min-height:44px}
+button:focus-visible,label:focus-within{outline:3px solid var(--ac);outline-offset:2px}
+label.big{display:grid;place-items:center;min-height:54px;border-radius:14px;background:#0062d6;color:#fff;font-weight:600}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#paste{width:100%;margin:6px 0 18px}
+textarea{width:100%;height:150px;font:16px ui-monospace,monospace;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card);color:var(--ink)}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:14px;overflow:hidden}
+li+li{border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 16px}.run{flex:1;text-align:left;color:var(--ink);font-weight:600;overflow-wrap:anywhere;padding:8px 0}.run small{display:block;font-weight:400;font-size:14px;color:var(--sub)}
+.more{font-size:15px;padding:0 12px}.menu{display:flex;flex-wrap:wrap;padding:0 8px 8px}.menu button{font-size:15px;padding:0 10px}.menu .del{color:var(--red)}
+p{color:var(--sub);font-size:15px;margin:14px 4px}#msg{color:var(--red)}
+#play{position:fixed;inset:0;background:#000;z-index:9}iframe{width:100%;height:100%;border:0;display:block;background:#fff}
+#back{position:absolute;left:0;top:50%;margin-top:-34px;width:30px;height:68px;border-radius:0 14px 14px 0;background:#000;color:#fff;font-size:20px;opacity:.75;transition:opacity .6s}
+#back.dim{opacity:.13}
+</style></head><body>
+<main><h1>HTMLランナー</h1>
+<label class="big">HTMLファイルを選ぶ<input id="file" type="file" accept=".html,.htm,text/html" multiple></label>
+<button id="paste">コードを貼り付けて追加</button>
+<div id="box" hidden><textarea id="code" aria-label="HTMLのコード" placeholder="ここにHTMLを貼り付け"></textarea><button id="add">追加する</button></div>
+<p id="msg" role="alert" hidden></p><ul id="list"></ul>
+<p id="empty">追加したファイルがここに並びます。タップすると全画面で動きます。</p>
+<p>ファイルはこの端末のブラウザの中だけに保存されます。ネットには送られません。</p></main>
+<div id="play" hidden><button id="back" aria-label="一覧にもどる">‹</button></div>
+<script>{
+const $=i=>document.getElementById(i);let files=[],open=null,cur=null,fr=null,dimT;
+const err=s=>{$('msg').textContent=s;$('msg').hidden=!s};
+// 保存（IndexedDB）
+const db=new Promise((ok,ng)=>{const r=indexedDB.open('html-runner',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+const tx=async(m,f)=>{const d=await db;return new Promise((ok,ng)=>{const t=d.transaction('f',m),r=f(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>ng(t.error)})};
+const save=f=>tx('readwrite',s=>s.put(f)).catch(()=>err('保存できませんでした。プライベートブラウズを切るか、空き容量を確認してください'));
+// 実行するHTMLは隔離して動かす。localStorageはファイルごとに代わりのものを用意して保存する
+const shim=d=>`<script>(()=>{const mk=(d,send)=>{const m=new Map(Object.entries(d)),s=()=>send&&parent.postMessage({runnerSave:Object.fromEntries(m)},'*');const a={getItem:k=>m.has(k+'')?m.get(k+''):null,setItem(k,v){m.set(k+'',v+'');s()},removeItem(k){m.delete(k+'');s()},clear(){m.clear();s()},key:i=>[...m.keys()][i]??null};return new Proxy({},{get:(_,k)=>k==='length'?m.size:typeof k!=='string'?undefined:Object.hasOwn(a,k)?a[k]:m.get(k),set:(_,k,v)=>(a.setItem(k,v),true),deleteProperty:(_,k)=>(a.removeItem(k),true),has:(_,k)=>m.has(k)||k in a,ownKeys:()=>[...m.keys()],getOwnPropertyDescriptor:(_,k)=>m.has(k)?{value:m.get(k),enumerable:true,configurable:true,writable:true}:undefined})};Object.defineProperty(window,'localStorage',{value:mk(${JSON.stringify(d||{}).replace(/</g,'\\u003c')},1),configurable:true});Object.defineProperty(window,'sessionStorage',{value:mk({}),configurable:true})})()<\/script>`;
+const inject=(h,d)=>{const m=h.match(/^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i),i=m?m[0].length:0;return h.slice(0,i)+shim(d)+h.slice(i)};
+function dim(){$('back').classList.remove('dim');clearTimeout(dimT);dimT=setTimeout(()=>$('back').classList.add('dim'),2500)}
+function run(f){stop();cur=f;fr=document.createElement('iframe');fr.title=f.name;fr.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock allow-downloads');fr.allow='fullscreen; autoplay; gamepad; accelerometer; gyroscope';
+  fr.srcdoc=inject(f.html,f.data);$('play').prepend(fr);$('play').hidden=false;document.title=f.name;dim();fr.focus();
+  const e=document.documentElement;if(e.requestFullscreen)e.requestFullscreen().catch(()=>{})}
+function stop(){if(fr)fr.remove();fr=cur=null;$('play').hidden=true;document.title='HTMLランナー';if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}
+addEventListener('message',e=>{if(fr&&cur&&e.source===fr.contentWindow&&e.data?.runnerSave){cur.data=e.data.runnerSave;save(cur)}});
+$('back').onclick=()=>{if($('back').classList.contains('dim'))dim();else stop()}; // 薄いときは1回目で出て、2回目でもどる
+async function put(name,html){const f={id:Date.now()+Math.random(),name,html,data:{}};files.unshift(f);show();await save(f)}
+$('file').onchange=async e=>{err('');for(const f of[...e.target.files]){const n=f.name.replace(/\.html?$/i,''),h=await f.text(),o=files.find(x=>x.name===n);if(o){o.html=h;show();await save(o)}else await put(n,h)}e.target.value=''};
+$('paste').onclick=()=>{$('box').hidden=!$('box').hidden;if(!$('box').hidden)$('code').focus()};
+$('add').onclick=()=>{const h=$('code').value;if(!h.trim())return;err('');const t=new DOMParser().parseFromString(h,'text/html').title.trim();put(t||'名前なし',h);$('code').value='';$('box').hidden=true};
+const el=(t,c,s,fn)=>{const e=document.createElement(t);e.className=c;e.textContent=s;if(fn)e.onclick=fn;return e};
+function show(){$('empty').hidden=files.length>0;$('list').replaceChildren(...files.map(f=>{const li=el('li','',''),r=el('div','row','');const b=el('button','run',f.name,()=>run(f));b.append(el('small','',Math.max(1,Math.round(f.html.length/1024)).toLocaleString('ja-JP')+' KB'));
+  r.append(b,el('button','more','編集',()=>{open=open===f.id?null:f.id;show()}));li.append(r);
+  if(open===f.id){const m=el('div','menu','');if(f.ask==='name'){const i=el('input','','');i.value=f.name;i.id='nm';i.setAttribute('aria-label','名前');i.style.cssText='flex:1;font:16px inherit;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)';const ok=()=>{f.name=i.value.trim()||f.name;delete f.ask;open=null;show();save(f)};i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)ok()};m.append(i,el('button','','決定',ok))}
+    else if(f.ask==='del')m.append(el('button','del','本当に消す',()=>{files=files.filter(x=>x!==f);show();tx('readwrite',s=>s.delete(f.id))}),el('button','','やめる',()=>{delete f.ask;show()}));
+    else m.append(el('button','','名前を変える',()=>{f.ask='name';show();$('nm').focus()}),el('button','del','消す',()=>{f.ask='del';show()}));li.append(m)}
+  return li}))}
+tx('readonly',s=>s.getAll()).then(a=>{files=a.map(f=>{delete f.ask;return f}).sort((x,y)=>y.id-x.id);show()}).catch(()=>err('この端末では保存が使えません。開いている間だけ動きます'));
+}</script></body></html>
